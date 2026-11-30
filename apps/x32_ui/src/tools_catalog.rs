@@ -48,7 +48,7 @@ pub struct ToolFieldSpec {
     pub required: bool,
     /// Default value pre-populated in the UI.
     pub default_value: &'static str,
-    /// Placeholder hint text.
+    /// Input hint text shown when the field is empty.
     pub placeholder: &'static str,
     /// Allowed options for [`FieldType::Select`].
     pub options: &'static [&'static str],
