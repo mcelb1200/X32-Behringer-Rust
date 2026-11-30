@@ -282,6 +282,16 @@ pub fn parse_x32_scene_str(content: &str) -> Result<MixerSnapshotState> {
             continue;
         }
 
+        if path == "/main/st/mix" {
+            if let Some(on_tok) = args.first() {
+                state.main_on = on_tok.eq_ignore_ascii_case("ON") || on_tok == "1";
+            }
+            if let Some(db_tok) = args.get(1) {
+                state.main_fader = parse_scn_db_to_fader(db_tok);
+            }
+            continue;
+        }
+
         if let Some(rest) = path.strip_prefix("/dca/") {
             if let Some((num_s, sub)) = rest.split_once('/') {
                 if let Ok(idx) = num_s.parse::<usize>() {
@@ -307,6 +317,15 @@ pub fn parse_x32_scene_str(content: &str) -> Result<MixerSnapshotState> {
                             }
                             _ => {}
                         }
+                    }
+                }
+            } else if let Ok(idx) = rest.parse::<usize>() {
+                if let Some(dca) = state.dcas.get_mut(idx.saturating_sub(1)) {
+                    if let Some(on_tok) = args.first() {
+                        dca.on = on_tok.eq_ignore_ascii_case("ON") || on_tok == "1";
+                    }
+                    if let Some(db_tok) = args.get(1) {
+                        dca.fader = parse_scn_db_to_fader(db_tok);
                     }
                 }
             }
@@ -493,6 +512,9 @@ mod tests {
 /ch/05/config \"\" 1 WH 5
 /auxin/01/config \"Media L\" 33 YE 33
 /mtx/01/config \"Zone A\" 72 MG
+/dca/5 OFF -oo
+/dca/5/config \"Media\" 1 YE
+/main/st/mix ON -5.0 +0
 ";
         let st = parse_x32_scene_str(scn).unwrap();
         assert_eq!(st.channels[0].name, "Kick");
@@ -513,6 +535,11 @@ mod tests {
         assert!(st.auxins[0].linked_stereo);
         assert_eq!(st.auxins[0].name, "Media L");
         assert_eq!(st.matrices[0].name, "Zone A");
+        assert_eq!(st.dcas[4].name, "Media");
+        assert!(!st.dcas[4].on);
+        assert_eq!(st.dcas[4].fader, 0.0);
+        assert!(st.main_on);
+        assert!((st.main_fader - 0.625).abs() < 1e-3);
 
         assert_eq!(st.routing.in_blocks, [4, 5, 2, 3]);
         assert_eq!(st.routing.in_aux, 10); // CARD1-2

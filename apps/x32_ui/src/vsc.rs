@@ -433,7 +433,8 @@ impl VscSessionOptions {
             .channels
             .iter()
             .map(|ch| {
-                let src = if (1..=32).contains(&ch.source) {
+                let has_source = (1..=32).contains(&ch.source);
+                let src = if has_source {
                     ch.source as u8
                 } else {
                     ch.index
@@ -444,8 +445,8 @@ impl VscSessionOptions {
                     color: ch.color,
                     icon: ch.icon.max(1),
                     linked_stereo: ch.linked_stereo,
-                    include: true,
-                    source_input: src,
+                    include: has_source,
+                    source_input: if has_source { src } else { 0 },
                     card_in: src,
                     card_out: src,
                     fader: ch.fader,
@@ -1509,13 +1510,22 @@ mod tests {
         assert!(rpp.contains("MUTESOLO 1 0 0")); // Muted Spare track
         assert!(rpp.contains("NAME \"Aux 01 %1 %3\""));
 
-        // UOUT preservation test
+        // UOUT preservation test (both bank 0 UOUT1-8 and bank 3 UOUT25-32 hybrid split)
         let mut routing = RoutingState::default();
-        routing.card_blocks = [26, 17, 18, 19]; // UOUT1-8 on block 1-8
+        routing.in_blocks = [4, 5, 2, 3];
+        routing.card_blocks = [26, 17, 18, 29]; // UOUT1-8 on 1-8, UOUT25-32 on 25-32
         routing.in_aux = 10; // CARD1-2
         let plan = compute_vsc_routing_plan_with_options(&routing, true, true);
-        assert_eq!(plan.card_blocks[0], 26); // UOUT preserved
+        assert_eq!(plan.card_blocks, [26, 5, 2, 29]); // Both UOUT1-8 and UOUT25-32 preserved
         assert_eq!(plan.play_aux, Some(10)); // Existing CARD1-2 aux kept
         assert!(!plan.warnings.is_empty());
+
+        // Channels explicitly set to source=0 (OFF, e.g. Ch 31-32 reserved for UOUT stream) are excluded by default
+        st.channels[30].source = 0;
+        st.channels[31].source = 0;
+        let mut opts_all = VscSessionOptions::from_mixer_state(&st);
+        opts_all.include_empty_channels = true;
+        let all_tracks = resolve_channel_tracks(&opts_all);
+        assert!(!all_tracks.iter().any(|t| t.rec_input == 30 || t.rec_input == 31));
     }
 }

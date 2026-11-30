@@ -60,7 +60,7 @@ pub struct StudioProfile {
     /// Also route `PLAY/AUX` to `CARD1-6` during split setup.
     #[serde(default = "default_true")]
     pub include_aux_card: bool,
-    /// Brief Main LR mute duration (ms) across `routswitch` transitions to prevent speaker pops (`0` disables).
+    /// Brief Main LR and Matrix mute duration (ms) across `routswitch` transitions to prevent speaker/100V pops (`0` disables).
     #[serde(default = "default_pop_guard_ms")]
     pub pop_guard_mute_ms: u64,
     /// Restore pre-DAW console snapshot when returning from DAW mode to Live mode.
@@ -755,20 +755,42 @@ impl StudioController {
         mute_ms: u64,
     ) -> Result<()> {
         let snap = self.mixer.snapshot().await;
-        let restore_main = mute_ms > 0 && snap.connected && snap.main_on;
-        if restore_main {
+        let guard_enabled = mute_ms > 0 && snap.connected;
+        let restore_main = guard_enabled && snap.main_on;
+        let restore_matrices: Vec<u8> = if guard_enabled {
+            snap.matrices
+                .iter()
+                .filter(|m| m.on)
+                .map(|m| m.index)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let needs_guard = restore_main || !restore_matrices.is_empty();
+
+        if needs_guard {
             {
                 self.runtime.lock().await.pop_guard_active = true;
             }
-            let _ = self.mixer.set_mute("main", 1, false).await;
+            if restore_main {
+                let _ = self.mixer.set_mute("main", 1, false).await;
+            }
+            for &mtx_idx in &restore_matrices {
+                let _ = self.mixer.set_mute("mtx", mtx_idx, false).await;
+            }
             tokio::time::sleep(Duration::from_millis(12)).await;
         }
 
         let res = set_vsc_mode(&self.mixer, play_mode, Some(&self.events_tx)).await;
 
-        if restore_main {
+        if needs_guard {
             tokio::time::sleep(Duration::from_millis(mute_ms)).await;
-            let _ = self.mixer.set_mute("main", 1, true).await;
+            if restore_main {
+                let _ = self.mixer.set_mute("main", 1, true).await;
+            }
+            for &mtx_idx in &restore_matrices {
+                let _ = self.mixer.set_mute("mtx", mtx_idx, true).await;
+            }
             self.runtime.lock().await.pop_guard_active = false;
         }
         res
