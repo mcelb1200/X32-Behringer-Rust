@@ -354,7 +354,7 @@ async fn handle_connect(stream: &mut TcpStream, ctx: &AppContext, body: &[u8]) -
     let target_ip = if req.ip.trim().eq_ignore_ascii_case("auto") {
         match crate::mixer::discover_first_ip().await {
             Ok(Some(ip)) => ip,
-            _ => "127.0.0.1:10023".to_string(),
+            _ => x32_lib::model::resolve_target_address("127.0.0.1", x32_lib::MixerModel::X32),
         }
     } else {
         req.ip

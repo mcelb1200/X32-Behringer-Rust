@@ -350,7 +350,14 @@ pub fn all_tools() -> Vec<ToolSpec> {
             fields: vec![
                 ip_field("--ip", true, "127.0.0.1"),
                 path_field("config", "--config", "Config JSON", false, ".x32_loudness.json", ".x32_loudness.json"),
-                text_field("fader_path", "--fader-path", "Monitored Fader", false, "/main/st/mix/fader", "/main/st/mix/fader"),
+                text_field(
+                    "fader_path",
+                    "--fader-path",
+                    "Monitored Fader",
+                    false,
+                    x32_lib::model::main_fader_path(x32_lib::MixerModel::X32),
+                    x32_lib::model::main_fader_path(x32_lib::MixerModel::X32),
+                ),
             ],
         },
         // --- 3. Live Performance ---
@@ -425,7 +432,14 @@ pub fn all_tools() -> Vec<ToolSpec> {
             fields: vec![
                 ip_field("--ip", false, "127.0.0.1"),
                 model_field("--model"),
-                text_field("fader", "--fader", "Fader Path", false, "/main/st/mix/fader", "/ch/01/mix/fader"),
+                text_field(
+                    "fader",
+                    "--fader",
+                    "Fader Path",
+                    false,
+                    x32_lib::model::main_fader_path(x32_lib::MixerModel::X32),
+                    x32_lib::model::main_fader_path(x32_lib::MixerModel::X32),
+                ),
                 num_field("fade_in", "--fade-in", "Fade In (s)", "", "3.0"),
                 num_field("fade_out", "--fade-out", "Fade Out (s)", "", "3.0"),
             ],
@@ -761,12 +775,12 @@ pub fn all_tools() -> Vec<ToolSpec> {
             id: "x32-emulator",
             name: "Local X32 Emulator",
             category: "Network & Diagnostics",
-            description: "Runs a full stateful X32/M32/Wing/X-Air simulator locally on UDP port 10023.",
+            description: "Runs a full stateful X32/M32/Wing/X-Air simulator locally on UDP.",
             mode: ToolMode::Daemon,
             subcommand: None,
             fields: vec![
                 text_field("ip", "--ip", "Bind IP", false, "127.0.0.1", "127.0.0.1"),
-                num_field("port", "--port", "UDP Port", "10023", "10023"),
+                num_field("port", "--port", "UDP Port", "", "default"),
                 model_field("--model"),
             ],
         },
@@ -804,8 +818,8 @@ pub fn all_tools() -> Vec<ToolSpec> {
             subcommand: None,
             fields: vec![
                 ip_field("--ip", true, "127.0.0.1"),
-                num_field("port", "--port", "UDP Port", "10023", "10023"),
-                text_field("command", "", "OSC Command", false, "/status", "/ch/01/mix/fader"),
+                num_field("port", "--port", "UDP Port", "", "default"),
+                text_field("command", "", "OSC Command", false, "/status", x32_lib::model::main_fader_path(x32_lib::MixerModel::X32)),
             ],
         },
         ToolSpec {

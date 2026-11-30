@@ -2,7 +2,6 @@
 
 use osc_lib::{OscArg, OscMessage};
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -205,13 +204,44 @@ async fn test_consolidated_ui_and_virtual_soundcheck_e2e() {
         assert_eq!(OscMessage::from_bytes(&r_sw[0].1).unwrap().args[0], OscArg::Int(1));
     }
 
-    // 6. Generate & adapt REAPER .rpp (from docs/X32Template.rpp) + .X32Reaper.ini
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
-    let tpl_path = repo_root.join("docs/X32Template.rpp");
+    // 6. Generate & adapt REAPER .rpp (from inline fixture) + .X32Reaper.ini
+    let tpl_path = tmp.path().join("X32Template.rpp");
+    std::fs::write(
+        &tpl_path,
+        r#"<REAPER_PROJECT 0.1 "6.80/x64" 1700000000
+  RECORD_PATH "Audio" ""
+  SAMPLERATE 48000 0 0
+  <TRACK {00000000-0000-0000-0000-000000000001}
+    NAME "DCA 1 %1 %7"
+    MAINSEND 1 0
+  >
+  <TRACK {00000000-0000-0000-0000-000000000002}
+    NAME "Ch 01"
+    PEAKCOL 16576
+    REC 0 0 0 0 0 0 0
+    MAINSEND 1 0
+    <ITEM
+      <SOURCE WAVE
+        FILE "Bass.wav"
+      >
+    >
+  >
+  <TRACK {00000000-0000-0000-0000-000000000003}
+    NAME "Ch 02"
+    PEAKCOL 16576
+    REC 0 1 0 0 0 0 0
+    MAINSEND 1 0
+  >
+  <TRACK {00000000-0000-0000-0000-000000000004}
+    NAME "Ch 03"
+    PEAKCOL 16576
+    REC 0 2 0 0 0 0 0
+    MAINSEND 1 0
+  >
+>
+"#,
+    )
+    .unwrap();
     let out_rpp = tmp.path().join("VSC_Show.rpp");
     let out_ini = tmp.path().join(".X32Reaper.ini");
 

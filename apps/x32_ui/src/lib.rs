@@ -163,7 +163,7 @@ pub async fn run(args: Args) -> Result<()> {
             let target_ip = if ip.eq_ignore_ascii_case("auto") {
                 match mixer::discover_first_ip().await {
                     Ok(Some(found)) => found,
-                    _ => "127.0.0.1:10023".to_string(),
+                    _ => x32_lib::model::resolve_target_address("127.0.0.1", x32_lib::MixerModel::X32),
                 }
             } else {
                 ip.clone()

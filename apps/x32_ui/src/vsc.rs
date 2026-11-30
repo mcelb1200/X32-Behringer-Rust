@@ -429,11 +429,15 @@ impl VscSessionOptions {
                 && !t.eq_ignore_ascii_case(&format!("Ch {:02}", ch.index))
                 && !t.eq_ignore_ascii_case(&format!("Ch {}", ch.index))
         });
+        let max_channels = x32_lib::model::limits_for_model(
+            x32_lib::discovery::infer_model_from_info(&state.model),
+        )
+        .channels as i32;
         let selected_channels = state
             .channels
             .iter()
             .map(|ch| {
-                let has_source = (1..=32).contains(&ch.source);
+                let has_source = (1..=max_channels).contains(&ch.source);
                 let src = if has_source {
                     ch.source as u8
                 } else {
@@ -1378,13 +1382,51 @@ mod tests {
 
     #[test]
     fn test_adapt_reference_templates() {
-        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let tpl1 = std::fs::read_to_string(repo_root.join("docs/X32Template.rpp")).unwrap();
-        let tpl2 = std::fs::read_to_string(repo_root.join("docs/Template 48 tracks.rpp")).unwrap();
+        let tpl1 = r#"<REAPER_PROJECT 0.1 "6.80/x64" 1700000000
+  RECORD_PATH "OldAudio" ""
+  SAMPLERATE 44100 0 0
+  <TRACK {00000000-0000-0000-0000-000000000001}
+    NAME "DCA 1 %1 %7"
+    MAINSEND 1 0
+  >
+  <TRACK {00000000-0000-0000-0000-000000000002}
+    NAME "Old Ch 1"
+    PEAKCOL 16576
+    REC 0 0 0 0 0 0 0
+    MAINSEND 1 0
+    <FXCHAIN
+      WNDRECT 0 0 0 0
+    >
+    <ITEM
+      <SOURCE WAVE
+        FILE "Bass.wav"
+      >
+    >
+  >
+  <TRACK {00000000-0000-0000-0000-000000000003}
+    NAME "Old Ch 2"
+    PEAKCOL 16576
+    REC 0 1 0 0 0 0 0
+    MAINSEND 1 0
+  >
+>
+"#;
+        let tpl2 = r#"<REAPER_PROJECT 0.1 "6.80/x64" 1700000000
+  RECORD_PATH "Audio" ""
+  SAMPLERATE 48000 0 0
+  MARKER 5 30.33416666666545 AMIN 0 0 1 R
+  <TRACK {00000000-0000-0000-0000-000000000010}
+    NAME "Track 1"
+    PEAKCOL 16576
+    REC 0 0 0 0 0 0 0
+    MAINSEND 1 0
+  >
+  <EXTENSIONS
+    <SWS_PROJTAB
+    >
+  >
+>
+"#;
 
         let mut opts = VscSessionOptions::default();
         opts.sample_rate_hz = 48_000;

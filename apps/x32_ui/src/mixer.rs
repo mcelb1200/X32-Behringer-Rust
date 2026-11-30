@@ -152,7 +152,8 @@ pub struct MixerSnapshotState {
 
 impl Default for MixerSnapshotState {
     fn default() -> Self {
-        let channels = (1..=32)
+        let limits = x32_lib::model::limits_for_model(MixerModel::X32);
+        let channels = (1..=limits.channels as u8)
             .map(|i| ChannelStrip {
                 index: i,
                 name: format!("Ch {:02}", i),
@@ -176,7 +177,7 @@ impl Default for MixerSnapshotState {
                 linked_stereo: false,
             })
             .collect();
-        let buses = (1..=16)
+        let buses = (1..=limits.buses as u8)
             .map(|i| SimpleStrip {
                 index: i,
                 name: format!("Bus {:02}", i),
@@ -465,12 +466,13 @@ impl MixerManager {
     /// Queries the console for all key mixer, channel, routing, and clock settings.
     pub async fn refresh_full_state(&self) -> Result<MixerSnapshotState> {
         let client = self.require_client().await?;
+        let model = infer_model_from_info(&self.state.read().await.model);
 
         let mut queries: Vec<&'static str> = vec![
             "/info",
             "/-prefs/clockrate",
-            "/main/st/mix/fader",
-            "/main/st/mix/on",
+            x32_lib::model::main_fader_path(model),
+            x32_lib::model::main_mute_path(model),
             "/config/routing/routswitch",
             "/config/routing/IN/1-8",
             "/config/routing/IN/9-16",
@@ -539,10 +541,10 @@ impl MixerManager {
                 .send_message(&format!("/ch/{:02}/config/source", ch), vec![])
                 .await;
             let _ = client
-                .send_message(&format!("/ch/{:02}/mix/fader", ch), vec![])
+                .send_message(&x32_lib::model::channel_fader_path(model, ch), vec![])
                 .await;
             let _ = client
-                .send_message(&format!("/ch/{:02}/mix/on", ch), vec![])
+                .send_message(&x32_lib::model::channel_mute_path(model, ch), vec![])
                 .await;
             let _ = client
                 .send_message(&format!("/ch/{:02}/mix/pan", ch), vec![])
@@ -574,10 +576,10 @@ impl MixerManager {
                 .send_message(&format!("/bus/{:02}/config/color", bus), vec![])
                 .await;
             let _ = client
-                .send_message(&format!("/bus/{:02}/mix/fader", bus), vec![])
+                .send_message(&x32_lib::model::bus_fader_path(model, bus), vec![])
                 .await;
             let _ = client
-                .send_message(&format!("/bus/{:02}/mix/on", bus), vec![])
+                .send_message(&x32_lib::model::bus_mute_path(model, bus), vec![])
                 .await;
         }
         for aux in 1..=8u8 {
@@ -637,13 +639,14 @@ impl MixerManager {
     /// Sets a channel, aux, bus, matrix, DCA, or main fader (`kind` = `"ch" | "auxin" | "bus" | "mtx" | "dca" | "main"`).
     pub async fn set_fader(&self, kind: &str, index: u8, value: f32) -> Result<()> {
         let clamped = value.clamp(0.0, 1.0);
+        let model = infer_model_from_info(&self.state.read().await.model);
         let path = match kind {
-            "ch" => format!("/ch/{:02}/mix/fader", index),
+            "ch" => x32_lib::model::channel_fader_path(model, index),
             "auxin" => format!("/auxin/{:02}/mix/fader", index),
-            "bus" => format!("/bus/{:02}/mix/fader", index),
+            "bus" => x32_lib::model::bus_fader_path(model, index),
             "mtx" => format!("/mtx/{:02}/mix/fader", index),
             "dca" => format!("/dca/{}/fader", index),
-            "main" => "/main/st/mix/fader".to_string(),
+            "main" => x32_lib::model::main_fader_path(model).to_string(),
             other => anyhow::bail!("Unknown strip kind: {}", other),
         };
         self.send_osc(&path, vec![OscArg::Float(clamped)]).await
@@ -651,13 +654,14 @@ impl MixerManager {
 
     /// Sets mute/on state (`on = true` means unmuted / audio passes).
     pub async fn set_mute(&self, kind: &str, index: u8, on: bool) -> Result<()> {
+        let model = infer_model_from_info(&self.state.read().await.model);
         let path = match kind {
-            "ch" => format!("/ch/{:02}/mix/on", index),
+            "ch" => x32_lib::model::channel_mute_path(model, index),
             "auxin" => format!("/auxin/{:02}/mix/on", index),
-            "bus" => format!("/bus/{:02}/mix/on", index),
+            "bus" => x32_lib::model::bus_mute_path(model, index),
             "mtx" => format!("/mtx/{:02}/mix/on", index),
             "dca" => format!("/dca/{}/on", index),
-            "main" => "/main/st/mix/on".to_string(),
+            "main" => x32_lib::model::main_mute_path(model).to_string(),
             other => anyhow::bail!("Unknown strip kind: {}", other),
         };
         self.send_osc(&path, vec![OscArg::Int(if on { 1 } else { 0 })])
@@ -729,15 +733,18 @@ impl MixerManager {
     pub async fn panic_mute(&self) -> Result<()> {
         let client = self.require_client().await?;
         let snap = self.state.read().await.clone();
-        let mut targets = vec![("/main/st/mix/fader".to_string(), snap.main_fader)];
+        let model = infer_model_from_info(&snap.model);
+        let mut targets = vec![(x32_lib::model::main_fader_path(model).to_string(), snap.main_fader)];
         for bus in &snap.buses {
-            targets.push((format!("/bus/{:02}/mix/fader", bus.index), bus.fader));
+            targets.push((x32_lib::model::bus_fader_path(model, bus.index), bus.fader));
         }
         for mtx in &snap.matrices {
             targets.push((format!("/mtx/{:02}/mix/fader", mtx.index), mtx.fader));
         }
         smooth_fade(&client, &targets, 10, Duration::from_millis(400)).await?;
-        let _ = self.send_osc("/main/st/mix/on", vec![OscArg::Int(0)]).await;
+        let _ = self
+            .send_osc(x32_lib::model::main_mute_path(model), vec![OscArg::Int(0)])
+            .await;
         let updated = self.snapshot().await;
         let _ = self.events_tx.send(UiEvent::State(updated));
         Ok(())
@@ -770,16 +777,17 @@ impl MixerManager {
 /// Builds a [`ConsoleSnapshot`] containing channels, buses, DCAs, main LR, and routing state.
 pub fn build_full_snapshot(st: &MixerSnapshotState) -> ConsoleSnapshot {
     let mut snap = ConsoleSnapshot::new();
+    let model = infer_model_from_info(&st.model);
     for ch in &st.channels {
         snap.record_string(format!("/ch/{:02}/config/name", ch.index), &ch.name);
         snap.record_int(format!("/ch/{:02}/config/color", ch.index), ch.color);
-        snap.record_float(format!("/ch/{:02}/mix/fader", ch.index), ch.fader);
-        snap.record_int(format!("/ch/{:02}/mix/on", ch.index), i32::from(ch.on));
+        snap.record_float(x32_lib::model::channel_fader_path(model, ch.index), ch.fader);
+        snap.record_int(x32_lib::model::channel_mute_path(model, ch.index), i32::from(ch.on));
         snap.record_float(format!("/ch/{:02}/mix/pan", ch.index), ch.pan);
     }
     for bus in &st.buses {
-        snap.record_float(format!("/bus/{:02}/mix/fader", bus.index), bus.fader);
-        snap.record_int(format!("/bus/{:02}/mix/on", bus.index), i32::from(bus.on));
+        snap.record_float(x32_lib::model::bus_fader_path(model, bus.index), bus.fader);
+        snap.record_int(x32_lib::model::bus_mute_path(model, bus.index), i32::from(bus.on));
     }
     for mtx in &st.matrices {
         snap.record_string(format!("/mtx/{:02}/config/name", mtx.index), &mtx.name);
@@ -791,8 +799,8 @@ pub fn build_full_snapshot(st: &MixerSnapshotState) -> ConsoleSnapshot {
         snap.record_float(format!("/dca/{}/fader", dca.index), dca.fader);
         snap.record_int(format!("/dca/{}/on", dca.index), i32::from(dca.on));
     }
-    snap.record_float("/main/st/mix/fader", st.main_fader);
-    snap.record_int("/main/st/mix/on", i32::from(st.main_on));
+    snap.record_float(x32_lib::model::main_fader_path(model), st.main_fader);
+    snap.record_int(x32_lib::model::main_mute_path(model), i32::from(st.main_on));
     record_routing_entries(&mut snap, &st.routing);
     snap
 }
@@ -849,13 +857,14 @@ async fn apply_osc_to_state(state_lock: &Arc<RwLock<MixerSnapshotState>>, msg: &
         return;
     }
 
-    if p == "/main/st/mix/fader" {
+    let model = infer_model_from_info(&st.model);
+    if p == x32_lib::model::main_fader_path(model) {
         if let Some(OscArg::Float(f)) = msg.args.first() {
             st.main_fader = *f;
         }
         return;
     }
-    if p == "/main/st/mix/on" {
+    if p == x32_lib::model::main_mute_path(model) {
         if let Some(OscArg::Int(i)) = msg.args.first() {
             st.main_on = *i != 0;
         }
